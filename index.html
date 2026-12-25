@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lazo di Luce</title>
+<meta name="claude:search" content="Gioco d’azione 3D con bossfight in tre fasi. Si guida una scintilla in un’arena e si ferisce il boss chiudendogli attorno un anello con la propria scia luminosa. Luci, bagliori, particelle e laser.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;overflow:hidden;background:#0c0828}
+body{font-family:Georgia,"Times New Roman",serif;color:#fff;touch-action:none;user-select:none}
+canvas{position:fixed;left:0;top:0;width:100%;height:100%;display:block}
+.ui{position:fixed;left:0;right:0;text-align:center;pointer-events:none;text-shadow:0 0 8px #000}
+#hud{top:calc(env(safe-area-inset-top,0px) + 12px)}
+#bar{width:min(420px,80%);height:10px;margin:6px auto;background:#ffffff33}
+#vita{height:100%;width:100%;background:#ff4f9a;box-shadow:0 0 12px #ff4f9a}
+#giu{bottom:calc(env(safe-area-inset-bottom,0px) + 14px);font-size:20px}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;background:#0c0828aa}
+#menu[hidden]{display:none}
+h1{font-size:clamp(40px,9vw,84px);font-weight:400;font-style:italic;margin:0;text-shadow:0 0 18px #6ff3ff,0 0 50px #6ff3ff}
+p{max-width:34em;line-height:1.6;font-size:17px}
+button{font:inherit;font-size:20px;padding:12px 34px;border-radius:40px;border:1px solid #6ff3ff;background:#0c0828;color:#fff;box-shadow:0 0 20px #6ff3ff88;cursor:pointer}
+button:focus-visible{outline:3px solid #ffd76a}
+</style>
+</head>
+<body>
+<div class="ui" id="hud"><span id="fase"></span><div id="bar"><div id="vita"></div></div></div>
+<div class="ui" id="giu"><div id="msg"></div><div id="cuori"></div></div>
+<div id="menu">
+ <h1 id="titolo">Lazo di Luce</h1>
+ <p id="testo">Non hai armi: <b>gira attorno a qualcosa e incrocia la tua scia</b> per chiuderlo in un anello di luce. Accendi le 5 lanterne, poi affronta l’Eclisse.<br>Muovi con mouse, dito o WASD. Clic, secondo dito o Spazio: scatto che ti rende intoccabile.</p>
+ <button id="via">Entra nell’arena</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),TAU=Math.PI*2,R=Math.random,A=30;
+function errore(m){$('menu').hidden=false;$('testo').textContent='Il gioco non parte: '+m}
+addEventListener('error',e=>errore(e.message));
+const rn=new THREE.WebGLRenderer({antialias:true});rn.setPixelRatio(Math.min(devicePixelRatio||1,2));document.body.prepend(rn.domElement);
+const sc=new THREE.Scene();sc.background=new THREE.Color('#0c0828');sc.fog=new THREE.Fog('#0c0828',70,160);
+const cam=new THREE.PerspectiveCamera(50,1,.1,400);
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+const basic=(c,o=1)=>new THREE.MeshBasicMaterial({color:c,transparent:o<1,opacity:o,blending:o<1?THREE.AdditiveBlending:THREE.NormalBlending,depthWrite:o===1,side:THREE.DoubleSide});
+function mesh(geo,mat,parent=sc,x=0,y=0,z=0){const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);parent.add(m);return m}
+const tc=document.createElement('canvas');tc.width=tc.height=64;const tg=tc.getContext('2d'),q=tg.createRadialGradient(32,32,0,32,32,32);q.addColorStop(0,'#fff');q.addColorStop(.3,'#ffffff77');q.addColorStop(1,'#ffffff00');tg.fillStyle=q;tg.fillRect(0,0,64,64);
+const tex=new THREE.CanvasTexture(tc);
+function glow(c,s,parent){const p=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,color:c,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true}));p.scale.set(s,s,1);parent.add(p);return p}
+/* arena */
+sc.add(new THREE.HemisphereLight('#8d7bff','#1a0f3a',.8));
+const flat=m=>{m.rotation.x=-Math.PI/2;return m};
+flat(mesh(new THREE.CircleGeometry(A+1,64),new THREE.MeshStandardMaterial({color:'#2a1d66',roughness:.45,metalness:.4})));
+for(let r=6;r<=A;r+=6)flat(mesh(new THREE.RingGeometry(r-.08,r+.08,96),basic('#7a5cff',.5),sc,0,.02,0));
+mesh(new THREE.TorusGeometry(A+1,.3,8,96),basic('#6ff3ff')).rotation.x=Math.PI/2;
+for(let i=0;i<16;i++){const a=i*TAU/16,x=Math.cos(a)*(A+4),z=Math.sin(a)*(A+4),h=z>15?2:9;mesh(new THREE.CylinderGeometry(.5,1,h,6),new THREE.MeshStandardMaterial({color:'#5a47b0',flatShading:true}),sc,x,h/2,z);glow(i%2?'#6ff3ff':'#ff4f9a',5,sc).position.set(x,h+.8,z)}
+const sg=new THREE.BufferGeometry(),sp=[];for(let i=0;i<700;i++)sp.push((R()-.5)*240,R()*70-45,(R()-.5)*240);sg.setAttribute('position',new THREE.Float32BufferAttribute(sp,3));
+const stelle=new THREE.Points(sg,new THREE.PointsMaterial({color:'#bfb4ff',size:.5}));sc.add(stelle);
+/* giocatore */
+const pl=new THREE.Group();sc.add(pl);mesh(new THREE.SphereGeometry(.8,20,16),basic('#ffffff'),pl);glow('#6ff3ff',6,pl);
+const pluce=new THREE.PointLight('#6ff3ff',2,22);pluce.position.y=2;pl.add(pluce);
+/* boss */
+const bo=new THREE.Group();sc.add(bo);
+const corpo=mesh(new THREE.IcosahedronGeometry(2.8,0),new THREE.MeshStandardMaterial({color:'#3b1050',emissive:'#8a1456',flatShading:true,roughness:.3}),bo);
+const gabbia=mesh(new THREE.IcosahedronGeometry(3.5,1),new THREE.MeshBasicMaterial({color:'#ff7ab5',wireframe:true}),bo);
+for(const v of [[1,0,0],[-1,0,0],[0,1,0],[0,0,1],[0,0,-1]]){const s=mesh(new THREE.ConeGeometry(.6,2.6,6),basic('#ff4f9a'),corpo,v[0]*3.4,v[1]*3.4,v[2]*3.4);s.quaternion.setFromUnitVectors(V(0,1,0),V(...v))}
+const occhio=mesh(new THREE.SphereGeometry(.9,16,12),basic('#ffd76a'),bo);glow('#ffd76a',4,occhio);
+const anelli=[0,1].map(i=>mesh(new THREE.TorusGeometry(4.6+i,.12,8,64),basic(i?'#b48cff':'#ff4f9a'),bo));
+const aura=glow('#ff4f9a',17,bo);aura.material.opacity=.6;
+const bluce=new THREE.PointLight('#ff4f9a',3,40);bo.add(bluce);
+/* scia, proiettili, particelle */
+const sfera=new THREE.SphereGeometry(1,10,8),mats={},mat=c=>mats[c]||(mats[c]=basic(c));
+const scia=Array.from({length:90},()=>{const m=mesh(sfera,mat('#6ff3ff'));m.visible=false;return m});
+let livello=0,lan=[],P,B,shots=[],parts=[],beams=[],trail=[],fx=[],state='menu',keys={},aim={x:0,z:18},useKeys=false,msgT=0,t=0,shake=0,last=0,ac;
+function beep(f,dur,type='sine',v=.08,to=f){if(!ac)return;const o=ac.createOscillator(),a=ac.createGain(),n=ac.currentTime;o.type=type;o.frequency.setValueAtTime(f,n);o.frequency.exponentialRampToValueAtTime(to,n+dur);a.gain.setValueAtTime(v,n);a.gain.exponentialRampToValueAtTime(.001,n+dur);o.connect(a).connect(ac.destination);o.start();o.stop(n+dur)}
+function say(s){$('msg').textContent=s;msgT=3}
+function hudUp(){const n=lan.filter(l=>l.on).length;$('vita').style.width=(B.ph?Math.max(0,B.hp):n*20)+'%';$('fase').textContent=B.ph?'Eclisse, fase '+B.ph:'Livello 1: lanterne accese '+n+' di 5';$('cuori').textContent='◆'.repeat(Math.max(0,P.hp))+'◇'.repeat(5-Math.max(0,P.hp))}
+function pulisci(){[...shots,...parts,...beams,...fx,...lan].forEach(o=>sc.remove(o.m));if(B)B.orbs.forEach(o=>sc.remove(o.m));if(B&&B.stella)sc.remove(B.stella);shots=[];parts=[];beams=[];fx=[];trail=[];lan=[]}
+function lanterne(){for(let i=0;i<5;i++){const a=i*TAU/5-Math.PI/2,x=Math.cos(a)*19,z=Math.sin(a)*19,m=new THREE.Group();m.position.set(x,0,z);sc.add(m);mesh(new THREE.CylinderGeometry(.3,.5,2,8),mat('#5a47b0'),m,0,1,0);const c=mesh(new THREE.OctahedronGeometry(1.1),mat('#55507a'),m,0,3,0);lan.push({m,c,x,z,on:false})}}
+function arrivaBoss(){livello=1;B.ph=1;B.cd=3;P.inv=2;bo.visible=true;shots.forEach(s=>sc.remove(s.m));shots=[];shake=3;burst(B.x,B.z,'#ff4f9a',80,30);beep(50,1.5,'sawtooth',.15,200);hudUp();say('L’Eclisse si è svegliata!')}
+function start(){
+ try{ac=ac||new AudioContext();ac.resume()}catch(e){}
+ pulisci();P={x:0,z:18,hp:5,inv:1,dash:0,cd:0,vx:0,vz:-1};aim={x:0,z:18};
+ B={x:0,z:-4,hp:100,ph:livello,cd:2,a:0,hit:0,stun:0,dono:6,stella:null,orbs:[],beamCd:3};bo.visible=livello>0;if(!livello)lanterne();state='play';$('menu').hidden=true;hudUp();say(livello?'Chiudi un anello attorno all’Eclisse':'Chiudi un anello attorno a ogni lanterna')}
+$('via').onclick=start;
+const ray=new THREE.Raycaster(),piano=new THREE.Plane(V(0,1,0),-1),hitP=V(0,0,0);
+function point(e){ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},cam);if(ray.ray.intersectPlane(piano,hitP)){aim={x:hitP.x,z:hitP.z};useKeys=false}}
+let px=0,py=0,mosso=false;
+addEventListener('pointermove',e=>{if(e.isPrimary){px=e.clientX;py=e.clientY;mosso=true;useKeys=false}});
+rn.domElement.addEventListener('pointerdown',e=>{if(e.isPrimary){px=e.clientX;py=e.clientY;mosso=true}if(e.pointerType==='mouse'||!e.isPrimary)dash()});
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=1;if(k===' '&&state==='play'){e.preventDefault();dash()}if(/^(arrow|[wasd]$)/.test(k)){useKeys=true;mosso=false}});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=0);
+function dash(){if(state!=='play'||P.cd>0)return;P.dash=.16;P.inv=Math.max(P.inv,.3);P.cd=1.1;beep(300,.2,'sawtooth',.05,900)}
+function burst(x,z,c,n,v=18){for(let i=0;i<n;i++){const m=mesh(sfera,mat(c),sc,x,1.5,z);parts.push({m,vx:(R()-.5)*v*2,vy:R()*v,vz:(R()-.5)*v*2,l:.5+R()*.7})}}
+function shoot(a,s,c){const m=mesh(sfera,mat(c),sc,B.x,1.2,B.z);m.scale.setScalar(.5);glow(c,5,m);shots.push({m,x:B.x,z:B.z,vx:Math.cos(a)*s,vz:Math.sin(a)*s})}
+function cross(a,b,c,e){const x=b.x-a.x,y=b.z-a.z,u=e.x-c.x,v=e.z-c.z,den=x*v-y*u;if(!den)return null;const s=((c.x-a.x)*v-(c.z-a.z)*u)/den,k=((c.x-a.x)*y-(c.z-a.z)*x)/den;return s>=0&&s<=1&&k>=0&&k<=1?{x:a.x+x*s,z:a.z+y*s}:null}
+function inside(p,poly){let r=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a.z>p.z)!==(b.z>p.z)&&p.x<(b.x-a.x)*(p.z-a.z)/(b.z-a.z)+a.x)r=!r}return r}
+function addTrail(){
+ const p={x:P.x,z:P.z},l=trail[trail.length-1];
+ if(l&&Math.hypot(p.x-l.x,p.z-l.z)<.7)return;
+ if(l)for(let i=0;i<trail.length-4;i++){const X=cross(l,p,trail[i],trail[i+1]);if(X){loop([X,...trail.slice(i+1)]);trail=[p];return}}
+ trail.push(p);if(trail.length>90)trail.shift();
+}
+function loop(poly){
+ let area=0;poly.forEach((a,i)=>{const b=poly[(i+1)%poly.length];area+=a.x*b.z-b.x*a.z});area=Math.abs(area/2);if(area<8)return;
+ const sh=new THREE.Shape(poly.map(p=>new THREE.Vector2(p.x,-p.z)));
+ const m=flat(mesh(new THREE.ShapeGeometry(sh),basic('#6ff3ff',.8),sc,0,.2,0));fx.push({m,l:.6});
+ const muro=new THREE.Group();sc.add(muro);poly.forEach(p=>{const w=mesh(sfera,mat('#ffffff'),muro,p.x,1,p.z);w.scale.set(.25,5,.25)});fx.push({m:muro,l:.35});
+ beep(520,.35,'triangle',.1,1040);
+ shots=shots.filter(s=>{if(inside(s,poly)){sc.remove(s.m);return false}return true});
+ let broke=false;B.orbs=B.orbs.filter(o=>{if(inside(o,poly)){burst(o.x,o.z,'#ffd76a',30);sc.remove(o.m);broke=true;return false}return true});
+ if(!B.ph){lan.forEach(l=>{if(!l.on&&inside(l,poly)){l.on=true;l.c.material=mat('#ffd76a');glow('#ffd76a',9,l.c);burst(l.x,l.z,'#ffd76a',30)}});hudUp();if(lan.every(l=>l.on))arrivaBoss();return}
+ if(inside(B,poly)){
+  if(B.orbs.length&&!(B.stun>0)){say('Scudo attivo: chiudi prima le lune dorate');return}
+  B.hp-=Math.round(Math.max(7,Math.min(14,1800/area)));B.hit=.35;shake=1.4;burst(B.x,B.z,'#6ff3ff',60,24);beep(90,.5,'sawtooth',.15,40);
+  if(B.hp<=0)end(true);
+  else if(B.ph===1&&B.hp<=66){B.ph=2;moons(3);say('Le lune lo proteggono')}
+  else if(B.ph===2&&B.hp<=33){B.ph=3;moons(2);say('Eclisse totale: attento ai raggi')}
+  hudUp();
+ }else if(broke&&!B.orbs.length)say('Scudo infranto, colpisci ora')
+}
+function moons(n){for(let i=0;i<n;i++){const m=mesh(sfera,mat('#fff0b0'));glow('#ffd76a',7,m);B.orbs.push({m,a:i*TAU/n,x:99,z:99})}}
+function hurt(){if(P.inv>0||state!=='play')return;P.hp--;P.inv=1.4;shake=1.8;trail=[];burst(P.x,P.z,'#ff4f9a',30);beep(200,.4,'square',.12,50);hudUp();if(P.hp<=0)end(false)}
+function end(win){state='end';if(win)livello=0;if(win){bo.visible=false;for(const c of ['#6ff3ff','#ffd76a','#ff4f9a'])burst(B.x,B.z,c,80,32);shake=3}else pl.visible=false;
+ setTimeout(()=>{$('titolo').textContent=win?'L’alba è tornata':'La luce si è spenta';$('testo').textContent=win?'Hai sconfitto l’Eclisse.':B.ph?'All’Eclisse restava il '+Math.ceil(B.hp)+'% di vita. Riparti dal boss.':'Le ombre ti hanno preso. Chiudile in un anello per dissolverle.';$('via').textContent=win?'Gioca ancora':'Riprova';$('menu').hidden=false},win?1800:900)}
+function update(dt){
+ msgT-=dt;if(msgT<0)$('msg').textContent='';
+ parts=parts.filter(p=>{p.vy-=30*dt;p.m.position.x+=p.vx*dt;p.m.position.y+=p.vy*dt;p.m.position.z+=p.vz*dt;p.l-=dt;p.m.scale.setScalar(Math.max(0,p.l)*.35);if(p.l>0)return true;sc.remove(p.m)});
+ fx=fx.filter(f=>{f.l-=dt;if(f.m.material)f.m.material.opacity=Math.max(0,f.l);if(f.l>0)return true;sc.remove(f.m)});
+ if(state!=='play')return;
+ P.inv-=dt;P.cd-=dt;P.dash-=dt;if(mosso)point({clientX:px,clientY:py});
+ let dx,dz,v=22;
+ if(useKeys){dx=(keys.d||keys.arrowright||0)-(keys.a||keys.arrowleft||0);dz=(keys.s||keys.arrowdown||0)-(keys.w||keys.arrowup||0)}else{dx=aim.x-P.x;dz=aim.z-P.z}
+ const m=Math.hypot(dx,dz);
+ if(m>.05){P.vx=dx/m;P.vz=dz/m;if(!useKeys)v=Math.min(v,m/dt)}else v=0;
+ if(P.dash>0)v=65;
+ P.x+=P.vx*v*dt;P.z+=P.vz*v*dt;const d=Math.hypot(P.x,P.z);if(d>A){P.x*=A/d;P.z*=A/d}
+ addTrail();if(state!=='play')return;
+ B.hit-=dt;B.stun-=dt;const st=B.stun>0;
+ if(B.ph>1){
+  if(!B.stella&&!st&&(B.dono-=dt)<=0){const a=R()*TAU,g=new THREE.Group();g.position.set(Math.cos(a)*19,2,Math.sin(a)*19);sc.add(g);mesh(new THREE.OctahedronGeometry(1.2),mat('#7dff9a'),g);glow('#7dff9a',10,g);mesh(new THREE.CylinderGeometry(.15,.15,14,6),basic('#7dff9a',.6),g,0,6,0);B.stella=g;say('Prendi la stella verde per stordirlo')}
+  if(B.stella){B.stella.rotation.y+=dt*3;if(Math.hypot(B.stella.position.x-P.x,B.stella.position.z-P.z)<2.5){sc.remove(B.stella);B.stella=null;B.stun=6;B.dono=7;P.inv=Math.max(P.inv,1);shots.forEach(s=>sc.remove(s.m));shots=[];beams.forEach(b=>sc.remove(b.m));beams=[];burst(B.x,B.z,'#7dff9a',60,24);beep(900,.6,'triangle',.12,200);say('Stordito! Colpiscilo ora')}}
+ }
+ if(!st){B.x+=(Math.sin(t*.5)*10-B.x)*dt;B.z+=(Math.sin(t*.8)*8-B.z)*dt}
+ B.orbs.forEach(o=>{o.a+=dt*.8;o.x=B.x+Math.cos(o.a)*8;o.z=B.z+Math.sin(o.a)*8;o.m.position.set(o.x,1.5,o.z);o.m.visible=!(B.stun>0);if(B.stun<=0&&Math.hypot(o.x-P.x,o.z-P.z)<1.7)hurt()});
+ const mira=Math.atan2(P.z-B.z,P.x-B.x);
+ if((B.cd-=dt)<=0&&!B.ph){const a=R()*TAU,x=Math.cos(a)*A,z=Math.sin(a)*A,m=mesh(sfera,mat('#8b3dff'),sc,x,1.2,z);m.scale.setScalar(.9);glow('#8b3dff',6,m);shots.push({m,x,z,vx:0,vz:0,h:5.5});B.cd=2}
+ if(B.cd<=0&&!(B.stun>0)){B.a+=.4;if(R()<.5){const n=9+B.ph*3;for(let i=0;i<n;i++)shoot(B.a+i*TAU/n,7+B.ph*1.5,'#ff4f9a')}else for(let i=-B.ph;i<=B.ph;i++)shoot(mira+i*.22,13+B.ph,'#c9a6ff');B.cd=2.2-B.ph*.35;beep(160,.15,'square',.03,80)}
+ if(B.ph===3&&!(B.stun>0)&&(B.beamCd-=dt)<=0){const dir=R()<.5?-1:1,g=new THREE.Group();sc.add(g);const raggio=mesh(new THREE.BoxGeometry(70,.5,1),basic('#ff4f9a',.9),g,35,0,0);beams.push({m:g,raggio,a:mira-dir*.9,w:dir*.6,age:0});B.beamCd=5;beep(60,1.2,'sawtooth',.06,400)}
+ beams=beams.filter(b=>{b.age+=dt;const on=b.age>1;if(on){b.a+=b.w*dt;const x=P.x-B.x,z=P.z-B.z,c=Math.cos(b.a),s=Math.sin(b.a);if(x*c+z*s>0&&Math.abs(x*s-z*c)<1.1)hurt()}b.m.position.set(B.x,1,B.z);b.m.rotation.y=-b.a;b.raggio.scale.set(1,on?2:.2,on?1.6:.15);if(b.age<3.2)return true;sc.remove(b.m)});
+ shots=shots.filter(s=>{if(s.h){const a=Math.atan2(P.z-s.z,P.x-s.x);s.vx=Math.cos(a)*s.h;s.vz=Math.sin(a)*s.h}s.x+=s.vx*dt;s.z+=s.vz*dt;s.m.position.set(s.x,1.2,s.z);const hit=Math.hypot(s.x-P.x,s.z-P.z)<1.1;if(hit)hurt();if(!hit&&Math.hypot(s.x,s.z)<A+2)return true;sc.remove(s.m)});
+ if(B.ph&&!(B.stun>0)&&Math.hypot(B.x-P.x,B.z-P.z)<4)hurt();
+}
+let W=0,H=0,tx=0,tz=0;
+function frame(n){
+ requestAnimationFrame(frame);
+ const dt=Math.max(.001,Math.min(.033,(n-last)/1000));last=n;t+=dt;
+ if((innerWidth!==W||innerHeight!==H)&&innerWidth&&innerHeight){W=innerWidth;H=innerHeight;rn.setSize(W,H,false);cam.aspect=W/H;cam.updateProjectionMatrix()}
+ update(dt);
+ if(P){pl.position.set(P.x,1,P.z);if(state==='play')pl.visible=P.inv<=0||Math.sin(t*30)>0;tx+=(P.x*.35-tx)*dt*3;tz+=(P.z*.35-tz)*dt*3}
+ else pl.position.set(0,1,18);
+ scia.forEach((m,i)=>{const p=trail[i];m.visible=!!p;if(p){m.position.set(p.x,.8,p.z);m.scale.setScalar(.15+.35*i/trail.length)}});
+ const bx=B?B.x:0,bz=B?B.z:-4;bo.position.set(bx,4+Math.sin(t*2)*.5,bz);
+ corpo.rotation.y+=dt;corpo.rotation.x+=dt*.3;gabbia.rotation.y-=dt*.7;anelli[0].rotation.x=t;anelli[1].rotation.y=t*1.4;
+ occhio.position.copy(pl.position).sub(bo.position).normalize().multiplyScalar(3.4);
+ corpo.material.emissive.set(B&&B.hit>0?'#ffffff':B&&B.stun>0?'#2060ff':'#8a1456');stelle.rotation.y=t*.02;
+ shake*=.9;const far=Math.max(1,1.25/cam.aspect);
+ cam.position.set(tx+(R()-.5)*shake,42*far+(R()-.5)*shake,tz+37*far);cam.lookAt(tx,0,tz+2);
+ rn.render(sc,cam);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
